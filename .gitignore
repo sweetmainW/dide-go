@@ -1,0 +1,11 @@
+/build/
+/.mygo/
+mygo_windows_*.syso
+
+# MyGo 脚手架附带的 skills 目录
+/.agents/
+/.claude/
+
+# go build 产物
+/dide-go.exe
+

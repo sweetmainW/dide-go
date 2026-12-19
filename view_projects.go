@@ -1,0 +1,195 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"dide-go/internal/logo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// 宫格尺寸：单排最多 6 个卡片。
+// 列数由“单元格最小宽”决定（能塞下几列就几列），所以宫格还要限一个最大宽度，
+// 宽屏下才不会超过 6 列：6×300 + 5×12 = 1860。
+const (
+	gridGap      = 12
+	cardMinWidth = 300
+	cardHeight   = 164
+	gridMaxWidth = 6*cardMinWidth + 5*gridGap
+)
+
+// 项目页样式。
+var (
+	projectsPage = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(18, 24), s.Gap(12))
+	headerRow    = s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))
+	indexRow     = s.Of(s.Width(s.Fill), s.Gap(16), s.Wrap(true), s.Justify(s.Center))
+	indexBtn     = s.Of(
+		s.MinWidth(26), s.Height(26), s.Padding(0, 6),
+		s.FontSize(12), s.Radius(6),
+		s.Align(s.Center), s.Justify(s.Center),
+	)
+	// 当前选中的索引字母。
+	indexActive = s.Of(
+		s.Background(s.Palette.Accent),
+		s.TextColor(s.Palette.AccentText),
+		s.FontWeight(s.Bold),
+	)
+	contentCol = s.Of(
+		s.Width(s.Fill), s.Grow(1), s.Gap(10), s.MinHeight(0),
+		s.Justify(s.Center), // 上下居中（空状态）
+		s.Align(s.Center),   // 水平居中：宫格超过最大宽度时不至于贴左
+	)
+	cardStyle = s.Of(
+		s.Width(s.Fill), s.Height(s.Fill),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Radius(10), s.Padding(18), s.Gap(10),
+		// 悬停时只把边框高亮成主题色并加粗，背景不变；平滑过渡。
+		s.Hover(s.BorderColor(s.Palette.Accent), s.BorderWidth(2)),
+		ui.Animate(&ui.Transition{Animation: ui.Snappy, Colors: true}),
+	)
+	// 标题字间距放宽 1.5 DIP，下方多留 4 DIP 与编码行拉开距离。
+	cardName = s.Of(
+		s.FontSize(15), s.FontWeight(s.Bold), s.SingleLine(true),
+		s.LetterSpacing(1.5),
+		s.Margin(0, 0, 4, 0),
+	)
+	cardCode  = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	cardMeta  = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	emptyText = s.Of(
+		s.Padding(40), s.Align(s.Center), s.Justify(s.Center),
+		s.FontSize(14), s.TextColor(s.Palette.TextMuted),
+	)
+)
+
+// projectsView 是登录后的主页面：顶部搜索框、单字母索引条和项目卡片宫格。
+func (a *app) projectsView() {
+	ui.Column().Style(projectsPage).Children(func() {
+		// 顶部：标志、标题、搜索框、当前用户和操作。
+		ui.Row().Style(headerRow).Children(func() {
+			ui.Box().Style(s.Width(30), s.Height(30), s.Radius(7)).
+				Draw(func(p *ui.Painter, r ui.Rect) { logo.Draw(p, r, 7) })
+			ui.Text("DIDE-GO").Style(appTitle)
+			ui.SearchField(a.query).
+				Placeholder("搜索项目名称或编码").
+				Label("搜索项目").
+				Style(s.Grow(1), s.MinWidth(0))
+			ui.Text(func() string {
+				if u := a.user.Get(); u != nil {
+					return u.Name
+				}
+				return ""
+			}).Style(hint)
+			ui.Button("设置").OnClick(func() { a.gotoSettings(pageProjects) })
+			ui.Button("退出").OnClick(func() { a.logout() })
+		})
+
+		ui.Loading(func() {
+			busyRow("正在加载项目…")
+		}, func() {
+			ui.Errored(func(err error, reset func()) {
+				ui.Column().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+					ui.Text(err.Error()).Style(errText)
+					ui.Button("重试").OnClick(reset)
+				})
+			}, func() {
+				st := a.getStore()
+				projects := ui.NewAsync[struct{}, []Project](nil,
+					func(ctx context.Context, _ struct{}) ([]Project, error) {
+						if st == nil {
+							return nil, errors.New("数据库未连接，请重新登录")
+						}
+						return st.Projects(ctx)
+					})
+				// 搜索结果（与索引筛选无关），索引条的字母由它派生，
+				// 这样切换字母时按钮不会自己消失。
+				searched := ui.NewMemoFunc(func() []Project {
+					return filterProjects(projects.Get(), a.query.Get())
+				}, slices.Equal)
+				letters := ui.NewMemoFunc(func() []string {
+					return initialsOf(searched.Get())
+				}, slices.Equal)
+				// 生效的索引：所选字母在本次搜索结果里还存在才用，否则回落到全部。
+				active := ui.NewMemoFunc(func() string {
+					l := a.letter.Get()
+					if l != "" && !slices.Contains(letters.Get(), l) {
+						return ""
+					}
+					return l
+				}, func(x, y string) bool { return x == y })
+				filtered := ui.NewMemoFunc(func() []Project {
+					all := searched.Get()
+					l := active.Get()
+					if l == "" {
+						return all
+					}
+					out := make([]Project, 0, len(all))
+					for _, p := range all {
+						if Initial(p.Name) == l {
+							out = append(out, p)
+						}
+					}
+					return out
+				}, slices.Equal)
+				hasItems := ui.NewMemo(func() bool { return len(filtered.Get()) > 0 })
+
+				ui.Column().Style(contentCol).Children(func() {
+					ui.Show(hasItems, func() {
+						// 索引导航：只展示所选字母对应的项目，再点一次或点“全部”恢复。
+						ui.Row().Style(indexRow).Children(func() {
+							ui.Button("全部").
+								Style(indexBtn, s.When(func() bool { return active.Get() == "" }, indexActive)).
+								OnClick(func() { a.letter.Set("") })
+							ui.For(letters, func(l string) string { return l }, func(l string) {
+								ui.Button(l).
+									Style(indexBtn, s.When(func() bool { return active.Get() == l }, indexActive)).
+									OnClick(func() {
+										if a.letter.Peek() == l {
+											a.letter.Set("")
+										} else {
+											a.letter.Set(l)
+										}
+									})
+							})
+						})
+						ui.GridView(filtered, func(p Project) int64 { return p.ID },
+							func(p Project, _ ui.ListRow) { projectCard(p) }).
+							CellSize(cardMinWidth, cardHeight).
+							ItemLabel(func(p Project) string { return p.Name }).
+							Label("项目列表").
+							Style(
+								s.Grow(1),       // 占满剩余高度
+								s.Width(s.Fill), // 宽度撑满（宫格要拿到宽度才能算列数）
+								s.Gap(gridGap),
+								s.MaxWidth(gridMaxWidth), // 最多 6 列，超出时由父级居中
+							)
+					}, func() {
+						ui.Text(func() string {
+							if a.query.Get() != "" {
+								return "没有匹配的项目"
+							}
+							return "暂无项目"
+						}).Style(emptyText)
+					})
+				})
+			})
+		})
+	})
+}
+
+// projectCard 是一个项目卡片：名称、编码、创建与修改时间。
+func projectCard(p Project) {
+	code := p.Code
+	if code == "" {
+		code = "无编码"
+	}
+	ui.Box().Style(cardStyle).Children(func() {
+		ui.Text(p.Name).Style(cardName)
+		ui.Text(code).Style(cardCode)
+		ui.Divider()
+		ui.Text("创建 " + formatTime(p.CreateTime)).Style(cardMeta)
+		ui.Text("修改 " + formatTime(p.LastTime)).Style(cardMeta)
+	})
+}
