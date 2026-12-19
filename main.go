@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,10 +47,16 @@ type app struct {
 	cfgStore *ConfigStore
 	// openStore 可在测试中替换。
 	openStore func(Config) (store, error)
+
+	// 模型窗口：openModels 默认打开真实原生窗口，测试可替换成记录回调。
+	openModels func(p Project)
+	// modelWins 按项目 ID 记录已打开的模型窗口，避免同一项目重复开窗。
+	// 只在主线程（按钮回调、窗口关闭回调）访问，无需加锁。
+	modelWins map[int64]*mygo.Window
 }
 
 func newApp() *app {
-	return &app{
+	a := &app{
 		page:           ui.NewSignal(pageSettings),
 		cfgHost:        ui.NewSignal(""),
 		cfgDatabase:    ui.NewSignal(""),
@@ -69,7 +76,39 @@ func newApp() *app {
 		query:          ui.NewSignal(""),
 		letter:         ui.NewSignal(""),
 		openStore:      openStore,
+		modelWins:      map[int64]*mygo.Window{},
 	}
+	a.openModels = a.openModelsWindow
+	return a
+}
+
+// modelWindowTitle 返回模型窗口标题：项目名_模型。
+func modelWindowTitle(p Project) string { return p.Name + "_模型" }
+
+// openModelsWindow 为指定项目打开（或聚焦已有的）模型列表窗口。
+// 必须在主线程的点击回调中调用：mygo.NewWindow 需要 App 已就绪。
+func (a *app) openModelsWindow(p Project) {
+	if w := a.modelWins[p.ID]; w != nil && !w.IsDestroyed() {
+		w.Show()
+		w.Focus()
+		return
+	}
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title:     modelWindowTitle(p),
+		Width:     1120,
+		Height:    760,
+		MinWidth:  860,
+		MinHeight: 560,
+		// 每个项目记忆各自的窗口尺寸/位置。
+		StateKey: "models-" + strconv.FormatInt(p.ID, 10),
+		Content:  ui.View(func() { a.modelsView(p) }),
+	})
+	a.modelWins[p.ID] = w
+	w.OnClosed(func() {
+		if a.modelWins[p.ID] == w {
+			delete(a.modelWins, p.ID)
+		}
+	})
 }
 
 // loadStartup 在开窗前读取本地配置：有配置就进入登录页，没有就停在设置页。

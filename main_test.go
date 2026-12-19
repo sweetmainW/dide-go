@@ -17,6 +17,12 @@ import (
 type fakeStore struct {
 	user     *User
 	projects []Project
+	models   []Model
+	groups   []ModelGroup
+	// modelsProjectID 记录最后一次 Models 查询传入的项目 ID，便于断言。
+	modelsProjectID int64
+	// groupIDs 记录最后一次 ModelGroups 查询传入的分组 ID。
+	groupIDs []int64
 }
 
 func (f *fakeStore) Login(ctx context.Context, userName, password string) (*User, error) {
@@ -28,6 +34,16 @@ func (f *fakeStore) Login(ctx context.Context, userName, password string) (*User
 
 func (f *fakeStore) Projects(ctx context.Context) ([]Project, error) {
 	return f.projects, nil
+}
+
+func (f *fakeStore) Models(_ context.Context, projectID int64) ([]Model, error) {
+	f.modelsProjectID = projectID
+	return f.models, nil
+}
+
+func (f *fakeStore) ModelGroups(_ context.Context, ids []int64) ([]ModelGroup, error) {
+	f.groupIDs = ids
+	return f.groups, nil
 }
 
 func (f *fakeStore) Close() error { return nil }

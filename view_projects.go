@@ -16,7 +16,9 @@ import (
 const (
 	gridGap      = 12
 	cardMinWidth = 300
-	cardHeight   = 164
+	// 高度要装下：名称、编码、分隔线、两行时间、以及底部的模型/枚举行，
+	// 外加上下各 18 的内边距。
+	cardHeight   = 210
 	gridMaxWidth = 6*cardMinWidth + 5*gridGap
 )
 
@@ -56,8 +58,19 @@ var (
 		s.LetterSpacing(1.5),
 		s.Margin(0, 0, 4, 0),
 	)
-	cardCode  = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-	cardMeta  = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	cardCode = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	cardMeta = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	// 卡片底部的操作行：模型、枚举 并排，各占一半宽度。
+	cardActions = s.Of(
+		s.Width(s.Fill), s.Gap(8), s.Margin(6, 0, 0, 0),
+		s.Align(s.Stretch),
+	)
+	// 字间距放宽 2 DIP：两字标签默认排得太紧。
+	cardActionBtn = s.Of(
+		s.Grow(1), s.MinWidth(0), s.Height(26),
+		s.FontSize(12), s.LetterSpacing(2), s.Padding(0, 6),
+		s.Align(s.Center), s.Justify(s.Center),
+	)
 	emptyText = s.Of(
 		s.Padding(40), s.Align(s.Center), s.Justify(s.Center),
 		s.FontSize(14), s.TextColor(s.Palette.TextMuted),
@@ -155,7 +168,7 @@ func (a *app) projectsView() {
 							})
 						})
 						ui.GridView(filtered, func(p Project) int64 { return p.ID },
-							func(p Project, _ ui.ListRow) { projectCard(p) }).
+							func(p Project, _ ui.ListRow) { a.projectCard(p) }).
 							CellSize(cardMinWidth, cardHeight).
 							ItemLabel(func(p Project) string { return p.Name }).
 							Label("项目列表").
@@ -179,8 +192,8 @@ func (a *app) projectsView() {
 	})
 }
 
-// projectCard 是一个项目卡片：名称、编码、创建与修改时间。
-func projectCard(p Project) {
+// projectCard 是一个项目卡片：名称、编码、创建与修改时间，底部是模型/枚举操作。
+func (a *app) projectCard(p Project) {
 	code := p.Code
 	if code == "" {
 		code = "无编码"
@@ -191,5 +204,15 @@ func projectCard(p Project) {
 		ui.Divider()
 		ui.Text("创建 " + formatTime(p.CreateTime)).Style(cardMeta)
 		ui.Text("修改 " + formatTime(p.LastTime)).Style(cardMeta)
+		// 底部：模型、枚举 两个按钮水平并排，压到卡片下沿。
+		ui.Spacer()
+		ui.Row().Style(cardActions).Children(func() {
+			// 标签用无空格的“模型”，保证无障碍名/测试查找与需求文案一致；
+			// 视觉上的宽松间距由 cardActionBtn 的字间距负责。
+			ui.Button("模型").Style(cardActionBtn).OnClick(func() {
+				a.openModels(p)
+			})
+			ui.Button("枚举").Style(cardActionBtn)
+		})
 	})
 }

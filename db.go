@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,10 @@ type store interface {
 	Login(ctx context.Context, userName, password string) (*User, error)
 	// Projects 按 ID 倒序返回全部项目。
 	Projects(ctx context.Context) ([]Project, error)
+	// Models 按 ID 倒序返回指定项目下未删除的全部数据模型，不分页。
+	Models(ctx context.Context, projectID int64) ([]Model, error)
+	// ModelGroups 按分组 ID 返回 t_DwModelGroup 的 id、name；ID 由调用方从模型数据去重得到。
+	ModelGroups(ctx context.Context, ids []int64) ([]ModelGroup, error)
 	Close() error
 }
 
@@ -111,6 +116,86 @@ func (s *mysqlStore) Projects(ctx context.Context) ([]Project, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("读取项目失败: %w", err)
+	}
+	return out, nil
+}
+
+// Models 查询指定项目下的数据模型，按 ID 倒序，不分页。
+// SELECT 列与需求给定的 SQL 一致；注意当前库 t_DwModel 的项目外键列实际名为
+// project（varchar(255)，存项目 ID 的十进制字符串，带索引），而非 projectId，
+// 直接用 projectId 会在该库报 1054 Unknown column。故这里把 int64 的项目 ID
+// 转成字符串绑定，与列类型及旧版 Java 应用（project = #{projectId}）保持一致。
+func (s *mysqlStore) Models(ctx context.Context, projectID int64) ([]Model, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`select id, name, code, dwModelGroup, createTime, lastTime
+from t_DwModel where project = ? and isDeleted = 'no' order by id desc;`,
+		strconv.FormatInt(projectID, 10))
+	if err != nil {
+		return nil, fmt.Errorf("查询模型失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := []Model{}
+	for rows.Next() {
+		var (
+			m            Model
+			code         sql.NullString
+			dwModelGroup sql.NullString
+			createTime   sql.NullInt64
+			lastTime     sql.NullInt64
+		)
+		// dwModelGroup 可能是字符型也可能是数值型外键，统一按字符串接收
+		//（database/sql 支持数值到 *string 的转换），预留后续分组功能使用。
+		if err := rows.Scan(&m.ID, &m.Name, &code, &dwModelGroup, &createTime, &lastTime); err != nil {
+			return nil, fmt.Errorf("读取模型失败: %w", err)
+		}
+		m.Code = code.String
+		m.DwModelGroup = dwModelGroup.String
+		m.CreateTime = createTime.Int64
+		m.LastTime = lastTime.Int64
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("读取模型失败: %w", err)
+	}
+	return out, nil
+}
+
+// ModelGroups 按分组 ID 查询 t_DwModelGroup 的 id 与 name，按 ID 倒序。
+// 分组 ID 由调用方从本项目模型数据的 dwModelGroup 去重得到，这里不再对模型表做子查询。
+func (s *mysqlStore) ModelGroups(ctx context.Context, ids []int64) ([]ModelGroup, error) {
+	if len(ids) == 0 {
+		return []ModelGroup{}, nil
+	}
+	args := make([]any, len(ids))
+	marks := make([]string, len(ids))
+	for i, id := range ids {
+		args[i] = id
+		marks[i] = "?"
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`select id, name from t_DwModelGroup
+where isDeleted = 'no' and id in (`+strings.Join(marks, ",")+`)
+order by sortNo asc;`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("查询模型分组失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := []ModelGroup{}
+	for rows.Next() {
+		var (
+			g    ModelGroup
+			name sql.NullString
+		)
+		if err := rows.Scan(&g.ID, &name); err != nil {
+			return nil, fmt.Errorf("读取模型分组失败: %w", err)
+		}
+		g.Name = name.String
+		out = append(out, g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("读取模型分组失败: %w", err)
 	}
 	return out, nil
 }
