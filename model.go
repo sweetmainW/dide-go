@@ -56,6 +56,15 @@ type ModelGroup struct {
 	Name string
 }
 
+// Enum 是 t_DwEnum 表的一行（项目下的枚举），时间字段为毫秒级时间戳。
+type Enum struct {
+	ID         int64
+	Name       string
+	Code       string
+	CreateTime int64
+	LastTime   int64
+}
+
 // ModelAttr 是 t_DwModelAttr 表的一行（模型的字段属性），时间字段为毫秒级时间戳。
 // maxLength、defaultValue 等列在库中可能是字符型也可能是数值型，统一按字符串接收。
 type ModelAttr struct {
@@ -70,6 +79,18 @@ type ModelAttr struct {
 	DwJavaType   string // 字段类型：dwJavaString / dwJavaInt / dwJavaDouble / dwJavaLong / dwJavaManyToManyStr
 	CreateTime   int64
 	LastTime     int64
+}
+
+// EnumAttr 是 t_DwEnumAttr 表的一行（枚举的取值），时间字段为毫秒级时间戳。
+// sortNo、colorValue 在库中可能是字符型也可能是数值型，统一按字符串接收。
+type EnumAttr struct {
+	ID         int64
+	Name       string
+	Code       string
+	SortNo     string
+	ColorValue string // CSS 颜色写法，如 yellow、#ffcc00
+	CreateTime int64
+	LastTime   int64
 }
 
 // ModelRef 是 t_DwModel 的 id、name、code，用于把属性上的关联模型 ID 解析成名称。
@@ -88,6 +109,24 @@ func attrModelJoinIDs(attrs []ModelAttr) []int64 {
 			continue
 		}
 		id, err := strconv.ParseInt(strings.TrimSpace(a.DwModelJoin), 10, 64)
+		if err != nil || id == 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
+// attrEnumIDs 收集属性中关联枚举（joinEnum）的枚举 ID，去重后供批量查询名称。
+func attrEnumIDs(attrs []ModelAttr) []int64 {
+	seen := map[int64]bool{}
+	out := make([]int64, 0, len(attrs))
+	for _, a := range attrs {
+		if a.JoinType != "joinEnum" {
+			continue
+		}
+		id, err := strconv.ParseInt(strings.TrimSpace(a.DwEnum), 10, 64)
 		if err != nil || id == 0 || seen[id] {
 			continue
 		}
@@ -148,6 +187,48 @@ func filterModels(models []Model, keyword string) []Model {
 		if strings.Contains(strings.ToLower(m.Name), keyword) ||
 			strings.Contains(strings.ToLower(m.Code), keyword) {
 			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// filterEnums 按关键字过滤枚举：名称或代码包含关键字（不区分大小写）。
+func filterEnums(enums []Enum, keyword string) []Enum {
+	keyword = strings.ToLower(strings.TrimSpace(keyword))
+	if keyword == "" {
+		return enums
+	}
+	out := make([]Enum, 0, len(enums))
+	for _, e := range enums {
+		if strings.Contains(strings.ToLower(e.Name), keyword) ||
+			strings.Contains(strings.ToLower(e.Code), keyword) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// enumInitials 返回枚举列表的名称首字母索引（Name 为中文时取拼音首字母），规则同 initialsOf。
+func enumInitials(enums []Enum) []string {
+	return fieldInitials(enums, func(e Enum) string { return e.Name })
+}
+
+// enumCodeInitials 返回枚举列表的代码首字母索引，规则同 modelCodeInitials。
+func enumCodeInitials(enums []Enum) []string {
+	return fieldInitials(enums, func(e Enum) string { return e.Code })
+}
+
+// filterEnumAttrs 按关键字过滤枚举属性：名称或代码包含关键字（不区分大小写）。
+func filterEnumAttrs(attrs []EnumAttr, keyword string) []EnumAttr {
+	keyword = strings.ToLower(strings.TrimSpace(keyword))
+	if keyword == "" {
+		return attrs
+	}
+	out := make([]EnumAttr, 0, len(attrs))
+	for _, a := range attrs {
+		if strings.Contains(strings.ToLower(a.Name), keyword) ||
+			strings.Contains(strings.ToLower(a.Code), keyword) {
+			out = append(out, a)
 		}
 	}
 	return out
@@ -309,11 +390,14 @@ func joinTypeLabel(v string) string {
 	return v
 }
 
-// attrJoinText 渲染属性的关联描述：不关联、关联枚举 + 枚举 ID、关联模型 + 模型名称。
-// modelName 为空（模型不存在或没有名称）时回落到模型 ID。
-func attrJoinText(a ModelAttr, modelName string) string {
+// attrJoinText 渲染属性的关联描述：不关联、关联枚举 + 枚举名称、关联模型 + 模型名称。
+// 名称解析不到（目标不存在或没有名称）时回落到对应的 ID。
+func attrJoinText(a ModelAttr, enumName, modelName string) string {
 	switch a.JoinType {
 	case "joinEnum":
+		if name := strings.TrimSpace(enumName); name != "" {
+			return "关联枚举 " + name
+		}
 		return "关联枚举 " + attrRef(a.DwEnum)
 	case "joinModel":
 		if name := strings.TrimSpace(modelName); name != "" {

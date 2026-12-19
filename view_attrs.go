@@ -13,33 +13,52 @@ import (
 )
 
 // 属性卡片比模型卡片高：除名称、编码与两行时间外，还要展示类型、长度、默认值与关联。
-const attrCardHeight = 264
+// 底部再多留 10 DIP，避免属性行数多时内容贴住下边框。
+const attrCardHeight = 274
 
-// attrPageData 是属性页一次加载的数据：属性列表与其关联模型解析出的信息。
+// attrCardStyle 在共享卡片样式上把底部内边距加到 28：
+// 属性行数最多，沿用 18 会让最后一行紧贴卡片下边框。
+var attrCardStyle = s.Of(cardStyle, s.Padding(18, 18, 28, 18))
+
+// attrPageData 是属性页一次加载的数据：属性列表与其关联模型、关联枚举解析出的信息。
 type attrPageData struct {
 	Attrs     []ModelAttr
 	ModelRefs map[int64]ModelRef
+	EnumRefs  map[int64]Enum
 }
 
-// attrRow 是属性卡片展示用的一行：属性本身加上关联模型解析出的 ID、名称与编码。
+// attrRow 是属性卡片展示用的一行：属性本身加上关联模型/枚举解析出的 ID、名称与编码。
 type attrRow struct {
 	ModelAttr
 	JoinID   int64
 	JoinName string
 	JoinCode string
+	EnumID   int64
+	EnumName string
+	EnumCode string
 }
 
-// attrRows 把属性转换成卡片行，按关联模型 ID 补上模型信息（查不到时名称留空，卡片回落到 ID）。
-func attrRows(attrs []ModelAttr, refs map[int64]ModelRef) []attrRow {
+// attrRows 把属性转换成卡片行，按关联模型/枚举 ID 补上名称信息
+// （查不到时名称留空，卡片回落到 ID）。
+func attrRows(attrs []ModelAttr, refs map[int64]ModelRef, enumRefs map[int64]Enum) []attrRow {
 	out := make([]attrRow, len(attrs))
 	for i, a := range attrs {
 		row := attrRow{ModelAttr: a}
-		if a.JoinType == "joinModel" {
+		switch a.JoinType {
+		case "joinModel":
 			if id, err := strconv.ParseInt(strings.TrimSpace(a.DwModelJoin), 10, 64); err == nil {
 				row.JoinID = id
 				if ref, ok := refs[id]; ok {
 					row.JoinName = ref.Name
 					row.JoinCode = ref.Code
+				}
+			}
+		case "joinEnum":
+			if id, err := strconv.ParseInt(strings.TrimSpace(a.DwEnum), 10, 64); err == nil {
+				row.EnumID = id
+				if ref, ok := enumRefs[id]; ok {
+					row.EnumName = ref.Name
+					row.EnumCode = ref.Code
 				}
 			}
 		}
@@ -130,7 +149,7 @@ func (a *app) attrsView(p Project, m Model) {
 						if err != nil {
 							return attrPageData{}, err
 						}
-						// 关联模型 ID 一次性批量解析成名称，避免逐条查询。
+						// 关联模型、关联枚举的 ID 一次性批量解析成名称，避免逐条查询。
 						refs, err := st.ModelRefs(ctx, attrModelJoinIDs(attrs))
 						if err != nil {
 							return attrPageData{}, err
@@ -139,7 +158,15 @@ func (a *app) attrsView(p Project, m Model) {
 						for _, r := range refs {
 							names[r.ID] = r
 						}
-						return attrPageData{Attrs: attrs, ModelRefs: names}, nil
+						enumRefs, err := st.EnumRefs(ctx, attrEnumIDs(attrs))
+						if err != nil {
+							return attrPageData{}, err
+						}
+						enums := make(map[int64]Enum, len(enumRefs))
+						for _, e := range enumRefs {
+							enums[e.ID] = e
+						}
+						return attrPageData{Attrs: attrs, ModelRefs: names, EnumRefs: enums}, nil
 					})
 				// 搜索结果派生两排索引字母，切换字母时按钮不会自己消失。
 				searched := ui.NewMemoFunc(func() []ModelAttr {
@@ -171,7 +198,7 @@ func (a *app) attrsView(p Project, m Model) {
 						func(a ModelAttr) string { return a.Code })
 					kind := activeType.Get()
 					if kind == "" {
-						return attrRows(out, data.Get().ModelRefs)
+						return attrRows(out, data.Get().ModelRefs, data.Get().EnumRefs)
 					}
 					kept := make([]ModelAttr, 0, len(out))
 					for _, a := range out {
@@ -179,7 +206,7 @@ func (a *app) attrsView(p Project, m Model) {
 							kept = append(kept, a)
 						}
 					}
-					return attrRows(kept, data.Get().ModelRefs)
+					return attrRows(kept, data.Get().ModelRefs, data.Get().EnumRefs)
 				}, slices.Equal)
 				hasItems := ui.NewMemo(func() bool { return len(filtered.Get()) > 0 })
 
@@ -250,23 +277,36 @@ func attrTypeRow(options *ui.Memo[[]string], selected *ui.Signal[string], active
 	})
 }
 
-// attrJoinLink 让关联模型名称看起来可点击：主题强调色、手型光标，悬停时加下划线。
-var attrJoinLink = s.Of(
-	s.TextColor(s.Palette.Accent),
-	s.Cursor(s.CursorPointer),
-	s.Hover(s.Underline(true)),
+// 关联链接：两种关联目标用不同颜色区分，悬停时都加下划线提示可点击。
+// 关联枚举用紫色、关联模型用主题强调色。
+var (
+	attrEnumJoinLink = s.Of(
+		s.TextColor(s.LightDark(s.Hex("#8f3ec2"), s.Hex("#bf5af2"))),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Underline(true)),
+	)
+	attrModelJoinLink = s.Of(
+		s.TextColor(s.Palette.Accent),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Underline(true)),
+	)
 )
 
 // attrCard 是一个模型属性卡片：名称、代码、类型、长度、默认值、关联与两行时间。
-// 关联模型名称可点击，打开该模型的属性窗口（同一模型已有窗口时聚焦复用）。
+// 名称与代码支持双击复制；关联模型名称可点击，打开该模型的属性窗口（同一模型已有窗口时聚焦复用）。
 func (a *app) attrCard(p Project, row attrRow) {
 	code := row.Code
 	if code == "" {
 		code = "无编码"
 	}
-	ui.Box().Style(cardStyle).Children(func() {
-		ui.Text(row.Name).Style(cardName)
-		ui.Text(code).Style(cardCode, modelCardCode)
+	ui.Box().Style(attrCardStyle).Children(func() {
+		ui.Text(row.Name).Style(cardName).
+			OnPointer(copyTextOnDoubleClick(row.Name))
+		codeText := ui.Text(code).Style(cardCode, modelCardCode)
+		if row.Code != "" {
+			// 占位文案“无编码”不是真实数据，双击不复制。
+			codeText.OnPointer(copyTextOnDoubleClick(row.Code))
+		}
 		ui.Divider()
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text("类型").Style(cardMeta)
@@ -280,17 +320,26 @@ func (a *app) attrCard(p Project, row attrRow) {
 	})
 }
 
-// attrJoinLine 渲染关联描述：关联枚举显示枚举 ID；关联模型显示模型名称，
-// 名称解析成功时用链接样式，点击打开该模型的属性窗口。
+// attrJoinLine 渲染关联描述：关联枚举显示枚举名称（解析不到时回落到枚举 ID），
+// 名称解析成功时用链接样式，点击打开该枚举的枚举属性窗口；
+// 关联模型显示模型名称，同样可点击打开该模型的属性窗口。
 func (a *app) attrJoinLine(p Project, row attrRow) {
-	if row.JoinType != "joinModel" || row.JoinName == "" {
-		ui.Text(attrJoinText(row.ModelAttr, row.JoinName)).Style(cardMeta)
-		return
+	switch {
+	case row.JoinType == "joinEnum" && row.EnumName != "":
+		e := Enum{ID: row.EnumID, Name: row.EnumName, Code: row.EnumCode}
+		// 整行“关联枚举 名称”作为一个链接：名称过长时沿用卡片的单行省略，不会撑破卡片。
+		ui.Text(attrJoinText(row.ModelAttr, row.EnumName, row.JoinName)).
+			Style(cardMeta, attrEnumJoinLink).
+			Label("打开枚举 " + row.EnumName).
+			OnClick(func() { a.openEnumAttrs(p, e) })
+	case row.JoinType == "joinModel" && row.JoinName != "":
+		m := Model{ID: row.JoinID, Name: row.JoinName, Code: row.JoinCode}
+		// 整行“关联模型 名称”作为一个链接：名称过长时沿用卡片的单行省略，不会撑破卡片。
+		ui.Text(attrJoinText(row.ModelAttr, row.EnumName, row.JoinName)).
+			Style(cardMeta, attrModelJoinLink).
+			Label("打开模型 " + row.JoinName).
+			OnClick(func() { a.openAttrs(p, m) })
+	default:
+		ui.Text(attrJoinText(row.ModelAttr, row.EnumName, row.JoinName)).Style(cardMeta)
 	}
-	m := Model{ID: row.JoinID, Name: row.JoinName, Code: row.JoinCode}
-	// 整行“关联模型 名称”作为一个链接：名称过长时沿用卡片的单行省略，不会撑破卡片。
-	ui.Text(attrJoinText(row.ModelAttr, row.JoinName)).
-		Style(cardMeta, attrJoinLink).
-		Label("打开模型 " + row.JoinName).
-		OnClick(func() { a.openAttrs(p, m) })
 }

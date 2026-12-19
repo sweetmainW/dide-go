@@ -19,10 +19,19 @@ type fakeStore struct {
 	projects []Project
 	models   []Model
 	groups   []ModelGroup
+	enums    []Enum
 	attrs    []ModelAttr
 	refs     []ModelRef
 	// modelsProjectID 记录最后一次 Models 查询传入的项目 ID，便于断言。
 	modelsProjectID int64
+	// enumsProjectID 记录最后一次 Enums 查询传入的项目 ID。
+	enumsProjectID int64
+	// enumAttrs 是 Enums 之外枚举属性窗口的数据；enumAttrsID 记录最后一次查询的枚举 ID。
+	enumAttrs   []EnumAttr
+	enumAttrsID int64
+	// enumRefs 是关联枚举名称解析的数据；enumRefIDs 记录最后一次 EnumRefs 查询的枚举 ID。
+	enumRefs   []Enum
+	enumRefIDs []int64
 	// groupIDs 记录最后一次 ModelGroups 查询传入的分组 ID。
 	groupIDs []int64
 	// attrsModelID 记录最后一次 ModelAttrs 查询传入的模型 ID。
@@ -50,6 +59,21 @@ func (f *fakeStore) Models(_ context.Context, projectID int64) ([]Model, error) 
 func (f *fakeStore) ModelGroups(_ context.Context, ids []int64) ([]ModelGroup, error) {
 	f.groupIDs = ids
 	return f.groups, nil
+}
+
+func (f *fakeStore) Enums(_ context.Context, projectID int64) ([]Enum, error) {
+	f.enumsProjectID = projectID
+	return f.enums, nil
+}
+
+func (f *fakeStore) EnumAttrs(_ context.Context, enumID int64) ([]EnumAttr, error) {
+	f.enumAttrsID = enumID
+	return f.enumAttrs, nil
+}
+
+func (f *fakeStore) EnumRefs(_ context.Context, ids []int64) ([]Enum, error) {
+	f.enumRefIDs = ids
+	return f.enumRefs, nil
 }
 
 func (f *fakeStore) ModelAttrs(_ context.Context, modelID int64) ([]ModelAttr, error) {

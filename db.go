@@ -24,10 +24,16 @@ type store interface {
 	Models(ctx context.Context, projectID int64) ([]Model, error)
 	// ModelGroups 按分组 ID 返回 t_DwModelGroup 的 id、name；ID 由调用方从模型数据去重得到。
 	ModelGroups(ctx context.Context, ids []int64) ([]ModelGroup, error)
+	// Enums 按 ID 倒序返回指定项目下未删除的全部枚举，不分页。
+	Enums(ctx context.Context, projectID int64) ([]Enum, error)
+	// EnumAttrs 按 ID 倒序返回指定枚举未删除的全部取值属性，不分页。
+	EnumAttrs(ctx context.Context, enumID int64) ([]EnumAttr, error)
 	// ModelAttrs 按 ID 倒序返回指定模型未删除的全部字段属性，不分页。
 	ModelAttrs(ctx context.Context, modelID int64) ([]ModelAttr, error)
 	// ModelRefs 按 ID 返回 t_DwModel 的 id、name、code，用于把关联模型 ID 解析成名称。
 	ModelRefs(ctx context.Context, ids []int64) ([]ModelRef, error)
+	// EnumRefs 按 ID 返回 t_DwEnum 的 id、name、code，用于把关联枚举 ID 解析成名称。
+	EnumRefs(ctx context.Context, ids []int64) ([]Enum, error)
 	Close() error
 }
 
@@ -204,6 +210,85 @@ order by sortNo asc;`, args...)
 	return out, nil
 }
 
+// Enums 查询指定项目下的枚举，按 ID 倒序，不分页。
+// 与 Models 一样，t_DwEnum 的项目外键列 project 在不同版本库里可能是字符型，
+// 统一按十进制字符串绑定，数值型列与字符串参数比较时会自动转换，
+// 两种情况都能命中索引。
+func (s *mysqlStore) Enums(ctx context.Context, projectID int64) ([]Enum, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`select id,createTime,lastTime,name,code from t_DwEnum where project = ? and isDeleted = 'no' order by id desc;`,
+		strconv.FormatInt(projectID, 10))
+	if err != nil {
+		return nil, fmt.Errorf("查询枚举失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := []Enum{}
+	for rows.Next() {
+		var (
+			e          Enum
+			name       sql.NullString
+			code       sql.NullString
+			createTime sql.NullInt64
+			lastTime   sql.NullInt64
+		)
+		if err := rows.Scan(&e.ID, &createTime, &lastTime, &name, &code); err != nil {
+			return nil, fmt.Errorf("读取枚举失败: %w", err)
+		}
+		e.Name = name.String
+		e.Code = code.String
+		e.CreateTime = createTime.Int64
+		e.LastTime = lastTime.Int64
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("读取枚举失败: %w", err)
+	}
+	return out, nil
+}
+
+// EnumAttrs 查询指定枚举的取值属性，按 ID 倒序，不分页。
+// 与 Models 一样，dwEnum 外键列在不同版本库里可能是字符型，统一按十进制字符串绑定，
+// 数值型列与字符串参数比较时会自动转换，两种情况都能命中索引。
+func (s *mysqlStore) EnumAttrs(ctx context.Context, enumID int64) ([]EnumAttr, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`select id,name,code,sortNo,colorValue,createTime,lastTime
+from t_DwEnumAttr where dwEnum = ? and isDeleted = 'no' order by id desc;`,
+		strconv.FormatInt(enumID, 10))
+	if err != nil {
+		return nil, fmt.Errorf("查询枚举属性失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := []EnumAttr{}
+	for rows.Next() {
+		var (
+			a          EnumAttr
+			name       sql.NullString
+			code       sql.NullString
+			sortNo     sql.NullString
+			colorValue sql.NullString
+			createTime sql.NullInt64
+			lastTime   sql.NullInt64
+		)
+		if err := rows.Scan(&a.ID, &name, &code, &sortNo, &colorValue,
+			&createTime, &lastTime); err != nil {
+			return nil, fmt.Errorf("读取枚举属性失败: %w", err)
+		}
+		a.Name = name.String
+		a.Code = code.String
+		a.SortNo = sortNo.String
+		a.ColorValue = colorValue.String
+		a.CreateTime = createTime.Int64
+		a.LastTime = lastTime.Int64
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("读取枚举属性失败: %w", err)
+	}
+	return out, nil
+}
+
 // ModelAttrs 查询指定模型的字段属性，按 ID 倒序，不分页。
 // 与 Models 一样，dwModel 外键列在不同版本库里可能是字符型，统一按十进制字符串绑定，
 // 数值型列与字符串参数比较时 MySQL 会自动转换，两种情况都能命中索引。
@@ -289,6 +374,45 @@ func (s *mysqlStore) ModelRefs(ctx context.Context, ids []int64) ([]ModelRef, er
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("读取关联模型失败: %w", err)
+	}
+	return out, nil
+}
+
+// EnumRefs 按枚举 ID 批量查询 t_DwEnum 的 id、name、code。
+// 关联枚举 ID 由调用方从属性数据去重得到；这里按 IN 一次查完，避免逐条查询。
+func (s *mysqlStore) EnumRefs(ctx context.Context, ids []int64) ([]Enum, error) {
+	if len(ids) == 0 {
+		return []Enum{}, nil
+	}
+	args := make([]any, len(ids))
+	marks := make([]string, len(ids))
+	for i, id := range ids {
+		args[i] = id
+		marks[i] = "?"
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`select id,name,code from t_DwEnum where id in (`+strings.Join(marks, ",")+`) order by id desc;`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("查询关联枚举失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := []Enum{}
+	for rows.Next() {
+		var (
+			e    Enum
+			name sql.NullString
+			code sql.NullString
+		)
+		if err := rows.Scan(&e.ID, &name, &code); err != nil {
+			return nil, fmt.Errorf("读取关联枚举失败: %w", err)
+		}
+		e.Name = name.String
+		e.Code = code.String
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("读取关联枚举失败: %w", err)
 	}
 	return out, nil
 }

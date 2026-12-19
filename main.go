@@ -58,6 +58,16 @@ type app struct {
 	openAttrs func(p Project, m Model)
 	// attrWins 按模型 ID 记录已打开的属性窗口，避免同一模型重复开窗。
 	attrWins map[int64]*mygo.Window
+
+	// 枚举窗口：openEnums 默认打开真实原生窗口，测试可替换成记录回调。
+	openEnums func(p Project)
+	// enumWins 按项目 ID 记录已打开的枚举窗口，避免同一项目重复开窗。
+	enumWins map[int64]*mygo.Window
+
+	// 枚举属性窗口：openEnumAttrs 默认打开真实原生窗口，测试可替换成记录回调。
+	openEnumAttrs func(p Project, e Enum)
+	// enumAttrWins 按枚举 ID 记录已打开的枚举属性窗口，避免同一枚举重复开窗。
+	enumAttrWins map[int64]*mygo.Window
 }
 
 func newApp() *app {
@@ -83,14 +93,31 @@ func newApp() *app {
 		openStore:      openStore,
 		modelWins:      map[int64]*mygo.Window{},
 		attrWins:       map[int64]*mygo.Window{},
+		enumWins:       map[int64]*mygo.Window{},
+		enumAttrWins:   map[int64]*mygo.Window{},
 	}
 	a.openModels = a.openModelsWindow
 	a.openAttrs = a.openAttrsWindow
+	a.openEnums = a.openEnumsWindow
+	a.openEnumAttrs = a.openEnumAttrsWindow
 	return a
 }
 
 // modelWindowTitle 返回模型窗口标题：项目名_模型。
 func modelWindowTitle(p Project) string { return p.Name + "_模型" }
+
+// enumWindowTitle 返回枚举窗口标题：项目名_枚举。
+func enumWindowTitle(p Project) string { return p.Name + "_枚举" }
+
+// enumAttrWindowTitle 返回枚举属性窗口标题：项目名_枚举名(枚举编码)；
+// 枚举没有编码时省略括号部分，与模型属性窗口一致。编码含空格时只取实际内容判断。
+func enumAttrWindowTitle(p Project, e Enum) string {
+	title := p.Name + "_" + e.Name
+	if code := strings.TrimSpace(e.Code); code != "" {
+		title += "(" + code + ")"
+	}
+	return title
+}
 
 // attrWindowTitle 返回属性窗口标题：项目名_模型名(模型编码)；模型没有编码时省略括号部分。
 func attrWindowTitle(p Project, m Model) string {
@@ -149,6 +176,58 @@ func (a *app) openAttrsWindow(p Project, m Model) {
 	w.OnClosed(func() {
 		if a.attrWins[m.ID] == w {
 			delete(a.attrWins, m.ID)
+		}
+	})
+}
+
+// openEnumsWindow 为指定项目打开（或聚焦已有的）枚举列表窗口。
+// 必须在主线程的点击回调中调用：mygo.NewWindow 需要 App 已就绪。
+func (a *app) openEnumsWindow(p Project) {
+	if w := a.enumWins[p.ID]; w != nil && !w.IsDestroyed() {
+		w.Show()
+		w.Focus()
+		return
+	}
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title:     enumWindowTitle(p),
+		Width:     1120,
+		Height:    760,
+		MinWidth:  860,
+		MinHeight: 560,
+		// 每个项目记忆各自枚举窗口的尺寸/位置。
+		StateKey: "enums-" + strconv.FormatInt(p.ID, 10),
+		Content:  ui.View(func() { a.enumsView(p) }),
+	})
+	a.enumWins[p.ID] = w
+	w.OnClosed(func() {
+		if a.enumWins[p.ID] == w {
+			delete(a.enumWins, p.ID)
+		}
+	})
+}
+
+// openEnumAttrsWindow 为指定枚举打开（或聚焦已有的）取值属性窗口。
+// 必须在主线程的点击回调中调用：mygo.NewWindow 需要 App 已就绪。
+func (a *app) openEnumAttrsWindow(p Project, e Enum) {
+	if w := a.enumAttrWins[e.ID]; w != nil && !w.IsDestroyed() {
+		w.Show()
+		w.Focus()
+		return
+	}
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title:     enumAttrWindowTitle(p, e),
+		Width:     1120,
+		Height:    760,
+		MinWidth:  860,
+		MinHeight: 560,
+		// 每个枚举记忆各自属性窗口的尺寸/位置。
+		StateKey: "enumAttrs-" + strconv.FormatInt(e.ID, 10),
+		Content:  ui.View(func() { a.enumAttrsView(p, e) }),
+	})
+	a.enumAttrWins[e.ID] = w
+	w.OnClosed(func() {
+		if a.enumAttrWins[e.ID] == w {
+			delete(a.enumAttrWins, e.ID)
 		}
 	})
 }

@@ -212,7 +212,9 @@ func (a *app) projectCard(p Project) {
 			ui.Button("模型").Style(cardActionBtn).OnClick(func() {
 				a.openModels(p)
 			})
-			ui.Button("枚举").Style(cardActionBtn)
+			ui.Button("枚举").Style(cardActionBtn).OnClick(func() {
+				a.openEnums(p)
+			})
 		})
 	})
 }
