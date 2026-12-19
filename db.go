@@ -24,6 +24,10 @@ type store interface {
 	Models(ctx context.Context, projectID int64) ([]Model, error)
 	// ModelGroups 按分组 ID 返回 t_DwModelGroup 的 id、name；ID 由调用方从模型数据去重得到。
 	ModelGroups(ctx context.Context, ids []int64) ([]ModelGroup, error)
+	// ModelAttrs 按 ID 倒序返回指定模型未删除的全部字段属性，不分页。
+	ModelAttrs(ctx context.Context, modelID int64) ([]ModelAttr, error)
+	// ModelRefs 按 ID 返回 t_DwModel 的 id、name、code，用于把关联模型 ID 解析成名称。
+	ModelRefs(ctx context.Context, ids []int64) ([]ModelRef, error)
 	Close() error
 }
 
@@ -196,6 +200,95 @@ order by sortNo asc;`, args...)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("读取模型分组失败: %w", err)
+	}
+	return out, nil
+}
+
+// ModelAttrs 查询指定模型的字段属性，按 ID 倒序，不分页。
+// 与 Models 一样，dwModel 外键列在不同版本库里可能是字符型，统一按十进制字符串绑定，
+// 数值型列与字符串参数比较时 MySQL 会自动转换，两种情况都能命中索引。
+func (s *mysqlStore) ModelAttrs(ctx context.Context, modelID int64) ([]ModelAttr, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`select id,createTime,lastTime,name,code,maxLength,defaultValue,joinType,dwEnum,dwModelJoin,dwJavaType
+from t_DwModelAttr where dwModel = ? and isDeleted = 'no' order by id desc;`,
+		strconv.FormatInt(modelID, 10))
+	if err != nil {
+		return nil, fmt.Errorf("查询模型属性失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := []ModelAttr{}
+	for rows.Next() {
+		var (
+			a            ModelAttr
+			name         sql.NullString
+			code         sql.NullString
+			maxLength    sql.NullString
+			defaultValue sql.NullString
+			joinType     sql.NullString
+			dwEnum       sql.NullString
+			dwModelJoin  sql.NullString
+			dwJavaType   sql.NullString
+			createTime   sql.NullInt64
+			lastTime     sql.NullInt64
+		)
+		if err := rows.Scan(&a.ID, &createTime, &lastTime, &name, &code, &maxLength,
+			&defaultValue, &joinType, &dwEnum, &dwModelJoin, &dwJavaType); err != nil {
+			return nil, fmt.Errorf("读取模型属性失败: %w", err)
+		}
+		a.Name = name.String
+		a.Code = code.String
+		a.MaxLength = maxLength.String
+		a.DefaultValue = defaultValue.String
+		a.JoinType = joinType.String
+		a.DwEnum = dwEnum.String
+		a.DwModelJoin = dwModelJoin.String
+		a.DwJavaType = dwJavaType.String
+		a.CreateTime = createTime.Int64
+		a.LastTime = lastTime.Int64
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("读取模型属性失败: %w", err)
+	}
+	return out, nil
+}
+
+// ModelRefs 按模型 ID 批量查询 t_DwModel 的 id、name、code。
+// 关联模型 ID 由调用方从属性数据去重得到；这里按 IN 一次查完，避免逐条查询。
+func (s *mysqlStore) ModelRefs(ctx context.Context, ids []int64) ([]ModelRef, error) {
+	if len(ids) == 0 {
+		return []ModelRef{}, nil
+	}
+	args := make([]any, len(ids))
+	marks := make([]string, len(ids))
+	for i, id := range ids {
+		args[i] = id
+		marks[i] = "?"
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`select id,name,code from t_DwModel where id in (`+strings.Join(marks, ",")+`) order by id desc;`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("查询关联模型失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := []ModelRef{}
+	for rows.Next() {
+		var (
+			r    ModelRef
+			name sql.NullString
+			code sql.NullString
+		)
+		if err := rows.Scan(&r.ID, &name, &code); err != nil {
+			return nil, fmt.Errorf("读取关联模型失败: %w", err)
+		}
+		r.Name = name.String
+		r.Code = code.String
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("读取关联模型失败: %w", err)
 	}
 	return out, nil
 }

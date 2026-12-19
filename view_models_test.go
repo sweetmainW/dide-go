@@ -386,6 +386,8 @@ func TestModelCardDoubleClickCopies(t *testing.T) {
 	}}
 	a := newApp()
 	a.setStore(fs)
+	// 单击卡片会打开属性窗口，这里换成空回调，避免在测试里创建真实原生窗口。
+	a.openAttrs = func(Project, Model) {}
 	tt := ui.NewTester(func() { a.modelsView(Project{ID: 9, Name: "测试项目"}) }, 1000, 720)
 	if !runFrames(t, tt, func() bool { return tt.HasText("DeceasedPerson") }) {
 		t.Fatalf("模型未加载: %v", tt.Texts())
@@ -475,5 +477,40 @@ func TestProjectCardModelButtonOpensWindow(t *testing.T) {
 	}
 	if gotProj.ID != p.ID || gotProj.Name != p.Name {
 		t.Errorf("openModels 收到 %+v, want %+v", gotProj, p)
+	}
+}
+
+// TestModelCardClickOpensAttrsWindow 验证点击模型卡片用所属项目与模型触发 openAttrs
+// （测试中替换为记录回调，避免创建真实原生窗口）。
+func TestModelCardClickOpensAttrsWindow(t *testing.T) {
+	m := Model{ID: 5, Name: "订单模型", Code: "Order"}
+	a := newApp()
+	a.setStore(&fakeStore{models: []Model{m}})
+
+	var (
+		opened   bool
+		gotProj  Project
+		gotModel Model
+	)
+	a.openAttrs = func(p Project, got Model) {
+		opened = true
+		gotProj, gotModel = p, got
+	}
+	p := Project{ID: 42, Name: "商城项目"}
+
+	tt := ui.NewTester(func() { a.modelsView(p) }, 1000, 720)
+	if !runFrames(t, tt, func() bool { return tt.HasText("订单模型") }) {
+		t.Fatalf("模型未加载: %v", tt.Texts())
+	}
+	tt.Frame()
+
+	if err := tt.Click("订单模型"); err != nil {
+		t.Fatal(err)
+	}
+	if !opened {
+		t.Fatal("点击模型卡片应调用 openAttrs")
+	}
+	if gotProj != p || gotModel.ID != m.ID || gotModel.Name != m.Name {
+		t.Errorf("openAttrs 收到 %+v %+v, want %+v %+v", gotProj, gotModel, p, m)
 	}
 }

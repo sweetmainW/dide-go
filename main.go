@@ -53,6 +53,11 @@ type app struct {
 	// modelWins 按项目 ID 记录已打开的模型窗口，避免同一项目重复开窗。
 	// 只在主线程（按钮回调、窗口关闭回调）访问，无需加锁。
 	modelWins map[int64]*mygo.Window
+
+	// 属性窗口：openAttrs 默认打开真实原生窗口，测试可替换成记录回调。
+	openAttrs func(p Project, m Model)
+	// attrWins 按模型 ID 记录已打开的属性窗口，避免同一模型重复开窗。
+	attrWins map[int64]*mygo.Window
 }
 
 func newApp() *app {
@@ -77,13 +82,24 @@ func newApp() *app {
 		letter:         ui.NewSignal(""),
 		openStore:      openStore,
 		modelWins:      map[int64]*mygo.Window{},
+		attrWins:       map[int64]*mygo.Window{},
 	}
 	a.openModels = a.openModelsWindow
+	a.openAttrs = a.openAttrsWindow
 	return a
 }
 
 // modelWindowTitle 返回模型窗口标题：项目名_模型。
 func modelWindowTitle(p Project) string { return p.Name + "_模型" }
+
+// attrWindowTitle 返回属性窗口标题：项目名_模型名(模型编码)；模型没有编码时省略括号部分。
+func attrWindowTitle(p Project, m Model) string {
+	title := p.Name + "_" + m.Name
+	if code := strings.TrimSpace(m.Code); code != "" {
+		title += "(" + code + ")"
+	}
+	return title
+}
 
 // openModelsWindow 为指定项目打开（或聚焦已有的）模型列表窗口。
 // 必须在主线程的点击回调中调用：mygo.NewWindow 需要 App 已就绪。
@@ -107,6 +123,32 @@ func (a *app) openModelsWindow(p Project) {
 	w.OnClosed(func() {
 		if a.modelWins[p.ID] == w {
 			delete(a.modelWins, p.ID)
+		}
+	})
+}
+
+// openAttrsWindow 为指定模型打开（或聚焦已有的）字段属性窗口。
+// 必须在主线程的点击回调中调用：mygo.NewWindow 需要 App 已就绪。
+func (a *app) openAttrsWindow(p Project, m Model) {
+	if w := a.attrWins[m.ID]; w != nil && !w.IsDestroyed() {
+		w.Show()
+		w.Focus()
+		return
+	}
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title:     attrWindowTitle(p, m),
+		Width:     1120,
+		Height:    760,
+		MinWidth:  860,
+		MinHeight: 560,
+		// 每个模型记忆各自属性窗口的尺寸/位置。
+		StateKey: "attrs-" + strconv.FormatInt(m.ID, 10),
+		Content:  ui.View(func() { a.attrsView(p, m) }),
+	})
+	a.attrWins[m.ID] = w
+	w.OnClosed(func() {
+		if a.attrWins[m.ID] == w {
+			delete(a.attrWins, m.ID)
 		}
 	})
 }

@@ -30,6 +30,47 @@ type indexSelection struct {
 	letter string
 }
 
+// effectiveIndexSelection 返回在当前搜索结果下仍生效的索引选择：
+// 选中字母在对应索引排里还存在才生效，否则回落到“全部”。模型页与属性页共用。
+func effectiveIndexSelection(
+	sel *ui.Signal[indexSelection],
+	nameLetters, codeLetters *ui.Memo[[]string],
+) *ui.Memo[indexSelection] {
+	return ui.NewMemoFunc(func() indexSelection {
+		cur := sel.Get()
+		switch cur.dim {
+		case indexDimName:
+			if cur.letter != "" && slices.Contains(nameLetters.Get(), cur.letter) {
+				return cur
+			}
+		case indexDimCode:
+			if cur.letter != "" && slices.Contains(codeLetters.Get(), cur.letter) {
+				return cur
+			}
+		}
+		return indexSelection{}
+	}, func(x, y indexSelection) bool { return x == y })
+}
+
+// filterByIndex 按当前索引选择过滤列表：未选字母时原样返回，否则只保留
+// 指定维度字段（名称或编码）首字母等于所选字母的项。模型页与属性页共用。
+func filterByIndex[T any](items []T, sel indexSelection, name, code func(T) string) []T {
+	if sel.letter == "" {
+		return items
+	}
+	value := name
+	if sel.dim == indexDimCode {
+		value = code
+	}
+	out := make([]T, 0, len(items))
+	for _, item := range items {
+		if Initial(value(item)) == sel.letter {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 // modelPageData 是模型页一次加载的数据：模型列表与其实际引用到的分组。
 type modelPageData struct {
 	Models []Model
@@ -115,46 +156,23 @@ func (a *app) modelsView(p Project) {
 					return ""
 				}, func(x, y string) bool { return x == y })
 				// 选中项在当前搜索结果的对应索引排里仍存在才生效，否则回落到“全部”。
-				effectiveSel := ui.NewMemoFunc(func() indexSelection {
-					cur := indexSel.Get()
-					switch cur.dim {
-					case indexDimName:
-						if cur.letter != "" && slices.Contains(nameLetters.Get(), cur.letter) {
-							return cur
-						}
-					case indexDimCode:
-						if cur.letter != "" && slices.Contains(codeLetters.Get(), cur.letter) {
-							return cur
-						}
-					}
-					return indexSelection{}
-				}, func(x, y indexSelection) bool { return x == y })
+				effectiveSel := effectiveIndexSelection(indexSel, nameLetters, codeLetters)
 				// 分组、索引、搜索三个条件叠加（AND）：索引两排互斥，分组是独立维度。
 				filtered := ui.NewMemoFunc(func() []Model {
 					all := searched.Get()
-					sel := effectiveSel.Get()
 					group := activeGroup.Get()
-					if sel.letter == "" && group == "" {
-						return all
+					if group != "" {
+						kept := make([]Model, 0, len(all))
+						for _, m := range all {
+							if m.DwModelGroup == group {
+								kept = append(kept, m)
+							}
+						}
+						all = kept
 					}
-					out := make([]Model, 0, len(all))
-					for _, m := range all {
-						if group != "" && m.DwModelGroup != group {
-							continue
-						}
-						if sel.letter == "" {
-							out = append(out, m)
-							continue
-						}
-						initial := Initial(m.Name)
-						if sel.dim == indexDimCode {
-							initial = Initial(m.Code)
-						}
-						if initial == sel.letter {
-							out = append(out, m)
-						}
-					}
-					return out
+					return filterByIndex(all, effectiveSel.Get(),
+						func(m Model) string { return m.Name },
+						func(m Model) string { return m.Code })
 				}, slices.Equal)
 				hasItems := ui.NewMemo(func() bool { return len(filtered.Get()) > 0 })
 
@@ -171,7 +189,7 @@ func (a *app) modelsView(p Project) {
 					})
 					ui.Show(hasItems, func() {
 						ui.GridView(filtered, func(m Model) int64 { return m.ID },
-							func(m Model, _ ui.ListRow) { modelCard(m) }).
+							func(m Model, _ ui.ListRow) { a.modelCard(p, m) }).
 							CellSize(cardMinWidth, modelCardHeight).
 							ItemLabel(func(m Model) string { return m.Name }).
 							Label("模型列表").
@@ -198,16 +216,21 @@ func (a *app) modelsView(p Project) {
 	})
 }
 
-// modelCard 是一个模型卡片：名称、编码、创建与修改时间。
+// modelCard 是一个模型卡片：名称、编码、创建与修改时间；点击卡片打开该模型的属性窗口。
 // dwModelGroup 是模型分组 ID，预留后续分组功能，当前不展示。
-func modelCard(m Model) {
+func (a *app) modelCard(p Project, m Model) {
+	open := func() { a.openAttrs(p, m) }
 	code := m.Code
 	if code == "" {
 		code = "无编码"
 	}
-	ui.Box().Style(cardStyle).Children(func() {
-		ui.Text(m.Name).Style(cardName).OnPointer(copyTextOnDoubleClick(m.Name))
-		codeText := ui.Text(code).Style(cardCode, modelCardCode)
+	ui.Box().Style(cardStyle).OnClick(open).Children(func() {
+		// 名称与编码自身可点击：它们带双击复制处理器，按下的目标不是卡片，
+		// 需要各自转发一次点击，卡片其余空白处则交给卡片本身。
+		ui.Text(m.Name).Style(cardName).
+			OnClick(open).
+			OnPointer(copyTextOnDoubleClick(m.Name))
+		codeText := ui.Text(code).Style(cardCode, modelCardCode).OnClick(open)
 		if m.Code != "" {
 			// 占位文案“无编码”不是真实数据，双击不复制。
 			codeText.OnPointer(copyTextOnDoubleClick(m.Code))

@@ -19,10 +19,16 @@ type fakeStore struct {
 	projects []Project
 	models   []Model
 	groups   []ModelGroup
+	attrs    []ModelAttr
+	refs     []ModelRef
 	// modelsProjectID 记录最后一次 Models 查询传入的项目 ID，便于断言。
 	modelsProjectID int64
 	// groupIDs 记录最后一次 ModelGroups 查询传入的分组 ID。
 	groupIDs []int64
+	// attrsModelID 记录最后一次 ModelAttrs 查询传入的模型 ID。
+	attrsModelID int64
+	// refIDs 记录最后一次 ModelRefs 查询传入的模型 ID。
+	refIDs []int64
 }
 
 func (f *fakeStore) Login(ctx context.Context, userName, password string) (*User, error) {
@@ -44,6 +50,16 @@ func (f *fakeStore) Models(_ context.Context, projectID int64) ([]Model, error) 
 func (f *fakeStore) ModelGroups(_ context.Context, ids []int64) ([]ModelGroup, error) {
 	f.groupIDs = ids
 	return f.groups, nil
+}
+
+func (f *fakeStore) ModelAttrs(_ context.Context, modelID int64) ([]ModelAttr, error) {
+	f.attrsModelID = modelID
+	return f.attrs, nil
+}
+
+func (f *fakeStore) ModelRefs(_ context.Context, ids []int64) ([]ModelRef, error) {
+	f.refIDs = ids
+	return f.refs, nil
 }
 
 func (f *fakeStore) Close() error { return nil }
