@@ -86,14 +86,12 @@ func (a *app) modelsView(p Project) {
 	// groupSel 是分组筛选选中的分组 ID（十进制字符串），"" 表示全部。
 	groupSel := ui.NewSignal("")
 
-	// 模型窗口是独立窗口、自带一套渲染引擎，必须和主窗口一样装上应用主题并画同样的
-	// 背景图形；否则会退回 MyGo 默认外观，强调色、底色、卡片与边框色都和项目页不一致。
+	// 独立窗口也要安装应用主题。
 	applyTheme()
-	ui.Column().Style(projectsPage).Draw(drawBackground).Children(func() {
+	ui.Column().Style(projectsPage).Children(func() {
 		// 顶部：标志、“项目名_模型”标题、搜索框。
 		ui.Row().Style(headerRow).Children(func() {
-			ui.Box().Style(s.Width(30), s.Height(30), s.Radius(7)).
-				Draw(func(painter *ui.Painter, r ui.Rect) { logo.Draw(painter, r, 7) })
+			logo.Mark(28)
 			ui.Text(modelWindowTitle(p)).Style(appTitle, modelHeaderTitle)
 			ui.SearchField(query).
 				Placeholder("搜索模型名称或编码").
@@ -259,7 +257,7 @@ func copyTextOnDoubleClick(text string) func(ui.PointerEvent) {
 var modelCardCode = s.Of(s.FontSize(15))
 
 // modelIndexCol 把名称、编码两排索引收紧成一组（排间距小于索引组与宫格的间距）。
-var modelIndexCol = s.Of(s.Width(s.Fill), s.Gap(6))
+var modelIndexCol = s.Of(s.Width(s.Fill), s.MaxWidth(gridMaxWidth), s.Gap(6))
 
 // modelGroupRow 渲染模型分组筛选行：分组 + “全部” + 各分组名。
 // 与索引行同一套样式与横向换行布局；分组内部单选互斥，再次点击已选分组可取消。

@@ -17,29 +17,33 @@ const (
 	gridGap      = 12
 	cardMinWidth = 300
 	// 高度要装下：名称、编码、分隔线、两行时间、以及底部的模型/枚举行，
-	// 外加上下各 18 的内边距。
+	// 外加上下各 16 的内边距。
 	cardHeight   = 210
 	gridMaxWidth = 6*cardMinWidth + 5*gridGap
 )
 
 // 项目页样式。
 var (
-	projectsPage = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(18, 24), s.Gap(12))
-	headerRow    = s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))
-	indexRow     = s.Of(s.Width(s.Fill), s.Gap(16), s.Wrap(true), s.Justify(s.Center))
+	projectsPage = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20, 20, 12), s.Gap(16), s.Align(s.Center))
+	headerRow    = s.Of(s.Width(s.Fill), s.MaxWidth(gridMaxWidth), s.Padding(0, gridGap), s.Gap(12), s.Align(s.Center))
+	indexRow     = s.Of(s.Width(s.Fill), s.MaxWidth(gridMaxWidth), s.Padding(0, gridGap), s.Gap(6), s.Wrap(true))
 	indexBtn     = s.Of(
-		s.MinWidth(26), s.Height(26), s.Padding(0, 6),
-		s.FontSize(12), s.Radius(6),
+		s.MinWidth(26), s.Height(26), s.Padding(0, 8),
+		s.FontSize(13), s.Radius(4), s.BorderWidth(0),
+		s.Background(s.Transparent), s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.TextColor(s.Palette.Text), s.Background(s.Palette.SurfacePressed)),
 		s.Align(s.Center), s.Justify(s.Center),
 	)
 	// 当前选中的索引字母。
 	indexActive = s.Of(
 		s.Background(s.Palette.Accent),
 		s.TextColor(s.Palette.AccentText),
-		s.FontWeight(s.Bold),
+		s.FontWeight(s.Semibold),
+		s.Hover(s.Background(s.Palette.AccentHover), s.TextColor(s.Palette.AccentText)),
+		s.Pressed(s.Background(s.Palette.AccentPressed)),
 	)
 	contentCol = s.Of(
-		s.Width(s.Fill), s.Grow(1), s.Gap(10), s.MinHeight(0),
+		s.Width(s.Fill), s.Grow(1), s.Gap(4), s.MinHeight(0),
 		s.Justify(s.Center), // 上下居中（空状态）
 		s.Align(s.Center),   // 水平居中：宫格超过最大宽度时不至于贴左
 	)
@@ -47,28 +51,26 @@ var (
 		s.Width(s.Fill), s.Height(s.Fill),
 		s.Background(s.Palette.Surface),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Radius(10), s.Padding(18), s.Gap(10),
-		// 悬停时只把边框高亮成主题色并加粗，背景不变；平滑过渡。
-		s.Hover(s.BorderColor(s.Palette.Accent), s.BorderWidth(2)),
+		s.Radius(6), s.Padding(16), s.Gap(9),
+		// 保持边框宽度不变，悬停时文字不会移位。
+		s.Hover(s.BorderColor(s.Palette.Accent)),
 		ui.Animate(&ui.Transition{Animation: ui.Snappy, Colors: true}),
 	)
-	// 标题字间距放宽 1.5 DIP，下方多留 4 DIP 与编码行拉开距离。
 	cardName = s.Of(
-		s.FontSize(15), s.FontWeight(s.Bold), s.SingleLine(true),
-		s.LetterSpacing(1.5),
-		s.Margin(0, 0, 4, 0),
+		s.FontSize(16), s.FontWeight(s.Semibold), s.SingleLine(true),
 	)
-	cardCode = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-	cardMeta = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	cardCode = s.Of(s.FontSize(14), s.TextColor(s.Palette.Accent), s.SingleLine(true))
+	cardMeta = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 	// 卡片底部的操作行：模型、枚举 并排，各占一半宽度。
 	cardActions = s.Of(
-		s.Width(s.Fill), s.Gap(8), s.Margin(6, 0, 0, 0),
+		s.Width(s.Fill), s.Gap(8),
 		s.Align(s.Stretch),
 	)
-	// 字间距放宽 2 DIP：两字标签默认排得太紧。
 	cardActionBtn = s.Of(
-		s.Grow(1), s.MinWidth(0), s.Height(26),
-		s.FontSize(12), s.LetterSpacing(2), s.Padding(0, 6),
+		s.Grow(1), s.MinWidth(0), s.Height(30),
+		s.FontSize(13), s.LetterSpacing(1), s.Padding(0, 6),
+		s.Background(s.Palette.Background),
+		s.Hover(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)),
 		s.Align(s.Center), s.Justify(s.Center),
 	)
 	emptyText = s.Of(
@@ -82,9 +84,8 @@ func (a *app) projectsView() {
 	ui.Column().Style(projectsPage).Children(func() {
 		// 顶部：标志、标题、搜索框、当前用户和操作。
 		ui.Row().Style(headerRow).Children(func() {
-			ui.Box().Style(s.Width(30), s.Height(30), s.Radius(7)).
-				Draw(func(p *ui.Painter, r ui.Rect) { logo.Draw(p, r, 7) })
-			ui.Text("DIDE-GO").Style(appTitle)
+			logo.Mark(28)
+			ui.Text("DIDE-GO").Style(appTitle, s.TextColor(s.Palette.Accent))
 			ui.SearchField(a.query).
 				Placeholder("搜索项目名称或编码").
 				Label("搜索项目").

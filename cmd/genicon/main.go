@@ -1,4 +1,4 @@
-// genicon 生成 resources/icon.png：macOS 蓝对角渐变方块上的白色 D 字标志。
+// genicon 生成 resources/icon.png：陶土橙渐变方块上的白色 D 字标志。
 // 几何与界面里的标志同用 internal/logo，改了那里跑一遍即可同步：
 //
 //	go run ./cmd/genicon

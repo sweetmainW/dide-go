@@ -5,7 +5,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Draw 在盒子 r 里画完整的标志：蓝色对角渐变方块加白色 D 字，
+// Mark 在窗口标题或表单的题签中显示 D 字标志。
+func Mark(size float32) {
+	radius := size / 6
+	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius)).
+		Draw(func(p *ui.Painter, r ui.Rect) { Draw(p, r, radius) })
+}
+
+// Draw 在盒子 r 里画完整的标志：陶土橙渐变方块加白色 D 字，
 // radius 是方块的圆角。
 func Draw(p *ui.Painter, r ui.Rect, radius float32) {
 	p.FillGradient(r, ui.LinearGradient{

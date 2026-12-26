@@ -21,11 +21,10 @@ func (a *app) enumsView(p Project) {
 	indexSel := ui.NewSignal(indexSelection{})
 
 	applyTheme()
-	ui.Column().Style(projectsPage).Draw(drawBackground).Children(func() {
+	ui.Column().Style(projectsPage).Children(func() {
 		// 顶部：标志、“项目名_枚举”标题、搜索框。
 		ui.Row().Style(headerRow).Children(func() {
-			ui.Box().Style(s.Width(30), s.Height(30), s.Radius(7)).
-				Draw(func(painter *ui.Painter, r ui.Rect) { logo.Draw(painter, r, 7) })
+			logo.Mark(28)
 			ui.Text(enumWindowTitle(p)).Style(appTitle, modelHeaderTitle)
 			ui.SearchField(query).
 				Placeholder("搜索枚举名称或代码").

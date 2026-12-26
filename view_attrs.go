@@ -13,12 +13,10 @@ import (
 )
 
 // 属性卡片比模型卡片高：除名称、编码与两行时间外，还要展示类型、长度、默认值与关联。
-// 底部再多留 10 DIP，避免属性行数多时内容贴住下边框。
 const attrCardHeight = 274
 
-// attrCardStyle 在共享卡片样式上把底部内边距加到 28：
-// 属性行数最多，沿用 18 会让最后一行紧贴卡片下边框。
-var attrCardStyle = s.Of(cardStyle, s.Padding(18, 18, 28, 18))
+// 属性行数较多，略微收紧行距。
+var attrCardStyle = s.Of(cardStyle, s.Gap(8))
 
 // attrPageData 是属性页一次加载的数据：属性列表与其关联模型、关联枚举解析出的信息。
 type attrPageData struct {
@@ -70,26 +68,23 @@ func attrRows(attrs []ModelAttr, refs map[int64]ModelRef, enumRefs map[int64]Enu
 // 字段类型标签的颜色：每种 dwJavaType 一种颜色，浅色/深色外观各一套，
 // 与页面主题一起切换。未知或空类型使用次要文字色。
 var (
-	javaTypeStringColor = s.LightDark(s.Hex("#007aff"), s.Hex("#0a84ff"))
-	javaTypeIntColor    = s.LightDark(s.Hex("#248a3d"), s.Hex("#30d158"))
-	javaTypeDoubleColor = s.LightDark(s.Hex("#b45309"), s.Hex("#ff9f0a"))
-	javaTypeLongColor   = s.LightDark(s.Hex("#8f3ec2"), s.Hex("#bf5af2"))
-	javaTypeManyColor   = s.LightDark(s.Hex("#0e7490"), s.Hex("#64d2ff"))
+	attrPurple = s.LightDark(s.Hex("#744b96"), s.Hex("#c4a3e4"))
+	attrTeal   = s.LightDark(s.Hex("#206c72"), s.Hex("#7fc6c6"))
 )
 
 // javaTypeTagColor 返回字段类型标签的主题色。
 func javaTypeTagColor(v string) s.Color {
 	switch v {
 	case "dwJavaString":
-		return javaTypeStringColor
+		return s.Palette.Accent
 	case "dwJavaInt":
-		return javaTypeIntColor
+		return s.Palette.Success
 	case "dwJavaDouble":
-		return javaTypeDoubleColor
+		return s.Palette.Warning
 	case "dwJavaLong":
-		return javaTypeLongColor
+		return attrPurple
 	case "dwJavaManyToManyStr":
-		return javaTypeManyColor
+		return attrTeal
 	}
 	return s.Palette.TextMuted
 }
@@ -100,7 +95,7 @@ func javaTypeTag(v string) {
 	ui.Badge(javaTypeLabel(v)).Style(
 		s.Radius(4),
 		s.Padding(2, 7),
-		s.Background(color.Alpha(0.14)),
+		s.Background(color.Alpha(0.08)),
 		s.TextColor(color),
 	)
 }
@@ -116,11 +111,10 @@ func (a *app) attrsView(p Project, m Model) {
 	typeSel := ui.NewSignal("")
 
 	applyTheme()
-	ui.Column().Style(projectsPage).Draw(drawBackground).Children(func() {
+	ui.Column().Style(projectsPage).Children(func() {
 		// 顶部：标志、“项目名_模型名(编码)”标题、搜索框。
 		ui.Row().Style(headerRow).Children(func() {
-			ui.Box().Style(s.Width(30), s.Height(30), s.Radius(7)).
-				Draw(func(painter *ui.Painter, r ui.Rect) { logo.Draw(painter, r, 7) })
+			logo.Mark(28)
 			title := attrWindowTitle(p, m)
 			ui.Text(title).Style(appTitle, modelHeaderTitle).
 				OnPointer(copyTextOnDoubleClick(title))
@@ -281,7 +275,7 @@ func attrTypeRow(options *ui.Memo[[]string], selected *ui.Signal[string], active
 // 关联枚举用紫色、关联模型用主题强调色。
 var (
 	attrEnumJoinLink = s.Of(
-		s.TextColor(s.LightDark(s.Hex("#8f3ec2"), s.Hex("#bf5af2"))),
+		s.TextColor(attrPurple),
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Underline(true)),
 	)

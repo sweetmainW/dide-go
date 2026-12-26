@@ -47,11 +47,10 @@ func (a *app) enumAttrsView(p Project, e Enum) {
 	query := ui.NewSignal("")
 
 	applyTheme()
-	ui.Column().Style(projectsPage).Draw(drawBackground).Children(func() {
+	ui.Column().Style(projectsPage).Children(func() {
 		// 顶部：标志、“项目名_枚举名(编码)”标题、搜索框。
 		ui.Row().Style(headerRow).Children(func() {
-			ui.Box().Style(s.Width(30), s.Height(30), s.Radius(7)).
-				Draw(func(painter *ui.Painter, r ui.Rect) { logo.Draw(painter, r, 7) })
+			logo.Mark(28)
 			title := enumAttrWindowTitle(p, e)
 			ui.Text(title).Style(appTitle, modelHeaderTitle).
 				OnPointer(copyTextOnDoubleClick(title))

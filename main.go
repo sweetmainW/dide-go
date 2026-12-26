@@ -452,21 +452,16 @@ func validateConfig(cfg Config) string {
 // view 是窗口的视图：按页面信号展示设置、登录或项目列表。
 func (a *app) view() {
 	applyTheme()
-	// 最底层是全局背景图形，页面内容照常叠在上面。
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).
-		Draw(drawBackground).
-		Children(func() {
-			ui.DynamicOn(a.page.Get, func(p Page) {
-				switch p {
-				case pageSettings:
-					a.settingsView()
-				case pageLogin:
-					a.loginView()
-				case pageProjects:
-					a.projectsView()
-				}
-			})
-		})
+	ui.DynamicOn(a.page.Get, func(p Page) {
+		switch p {
+		case pageSettings:
+			a.settingsView()
+		case pageLogin:
+			a.loginView()
+		case pageProjects:
+			a.projectsView()
+		}
+	})
 }
 
 // field 是带标签的表单字段，input 在标签下方创建输入控件。
